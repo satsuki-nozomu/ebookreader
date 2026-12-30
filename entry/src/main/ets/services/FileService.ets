@@ -318,13 +318,13 @@ export async function saveBytesWithPicker(context: common.UIAbilityContext, sugg
       return '';
     }
     const uri = result[0];
-    const file = fs.openSync(uri, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+    const file: fs.File = await fs.open(uri, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
     try {
       if (bytes.byteLength > 0) {
-        fs.writeSync(file.fd, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        await fs.write(file.fd, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
       }
     } finally {
-      fs.closeSync(file);
+      await fs.close(file);
     }
     return uri;
   } catch (error) {
