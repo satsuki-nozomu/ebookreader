@@ -10,13 +10,14 @@ import { snippet } from '../common/Util';
 export const MANUAL_BOOK_TITLE: string = '食用指北';
 export const MANUAL_BOOK_FILE_NAME: string = '食用指北.epub';
 export const MANUAL_RAWFILE_PATH: string = 'manual_shizhi_zhibei.epub';
-export const MANUAL_SEED_KEY: string = 'manual_book_seed_v140';
+export const MANUAL_SEED_KEY: string = 'manual_book_seed_v141';
 export const LEGACY_MANUAL_SEED_KEYS: string[] = [
   'manual_book_seed_v110',
   'manual_book_seed_v120',
-  'manual_book_seed_v130'
+  'manual_book_seed_v130',
+  'manual_book_seed_v140'
 ];
-export const MANUAL_BOOK_VERSION: string = '1.4.0';
+export const MANUAL_BOOK_VERSION: string = '1.4.1';
 
 interface ManualAnnotationSpec {
   key: string;

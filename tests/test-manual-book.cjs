@@ -86,8 +86,8 @@ const checks = [];
     doc.chapters[5].title === '转 TXT 与选项说明' && doc.chapters[6].title === '按节点拆分与选项说明' &&
     doc.chapters[7].title === '格式支持、数据管理与限制' && doc.chapters[8].title === '文件夹分组与导出书本' &&
     doc.chapters[9].title === '更新日志');
-  check('last chapter is changelog with v1.4.0 and prior versions', doc.chapters[9].title === '更新日志' &&
-    ['v1.4.0', 'v1.3.0', 'v1.2.0', 'v1.1.1', 'v1.1.0', 'v1.0.7', 'v1.0.6', 'v1.0.5', 'v1.0.4', 'v1.0.3', 'v1.0.2', 'v1.0.1', 'v1.0.0']
+  check('last chapter is changelog with v1.4.1 and prior versions', doc.chapters[9].title === '更新日志' &&
+    ['v1.4.1', 'v1.4.0', 'v1.3.0', 'v1.2.0', 'v1.1.1', 'v1.1.0', 'v1.0.7', 'v1.0.6', 'v1.0.5', 'v1.0.4', 'v1.0.3', 'v1.0.2', 'v1.0.1', 'v1.0.0']
       .every(v => allText.includes(v)));
   check('manual mentions the default shelf seeding and in-place refresh', allText.includes('首次启动时会把这本手册放入默认书架') &&
     allText.includes('升级到新版本时会刷新这本内置手册的内容'));
@@ -116,19 +116,29 @@ const checks = [];
     '正则', '页码', '字符偏移', '段落序号', '书签', '批注', '手动选择段落', '每 N 段规则', '每 N 块分页规则',
     'ruby', '保存图片到文件', '查看大图', '复制图片信息', '保存到相册', 'OCR 识别文字', 'TTS',
     '文件夹', '新建文件夹', '重命名', '删除文件夹', '未分类', '移动到文件夹', '新建文件夹并移动',
-    '导出书本', '批量导出', '原始书籍文件', '批注颜色', '湖蓝', '分享图片', 'Share Kit', '系统相册', 'UTD'];
+    '导出书本', '批量导出', '原始书籍文件', '批注颜色', '湖蓝', '分享图片', 'Share Kit', '系统相册', 'UTD',
+    '行间图片', '行内小图示例', '图片注标', '注释卡片', '方向锁定', '200ms', '自测方法'];
   const missing = required.filter(s => !allText.includes(s));
   console.log('missing manual topics:', missing);
   check('manual covers all required option/feature topics', missing.length === 0);
+  const inlineSample = flatSpans.find(s => s.kind === 'image' && s.imageAlt === '行内小图标');
+  check('v1.4.1 manual has a real inline small-image example sized from CSS',
+    inlineSample !== undefined && inlineSample.text === '\uFFFC' && inlineSample.imageHeightEm > 0 &&
+    inlineSample.imageAlign === 'middle');
+  check('v1.4.1 changelog records inline images, note icons, gestures and regression tests',
+    allText.includes('手势与动画：') && allText.includes('图片式脚注图标保持行内') &&
+    allText.includes('旧版默认无动画设置一次性迁移') && allText.includes('新增手势路径、行内图片、图片尺寸和 EPUB 图片式脚注回归'));
   const tocText = JSON.stringify(doc.toc);
   check('nested TOC contains sections, folders/export chapter and changelog', doc.toc.length >= 9 &&
     tocText.includes('更新日志') && tocText.includes('转 TXT 与选项说明') && tocText.includes('文件夹分组与导出书本'));
 
-  const { buildManualAnnotations, buildManualBookmarks, MANUAL_BOOK_VERSION, LEGACY_MANUAL_SEED_KEYS } =
+  const { buildManualAnnotations, buildManualBookmarks, MANUAL_BOOK_VERSION, LEGACY_MANUAL_SEED_KEYS,
+    MANUAL_SEED_KEY } =
     require(ets('manual/ManualBook.ets'));
-  check('legacy seed keys cover prior 1.1.x, 1.2.x and 1.3.x installs', Array.isArray(LEGACY_MANUAL_SEED_KEYS) &&
+  check('v1.4.1 uses a new seed key and legacy keys cover prior 1.1-1.4 installs',
+    MANUAL_SEED_KEY === 'manual_book_seed_v141' && Array.isArray(LEGACY_MANUAL_SEED_KEYS) &&
     LEGACY_MANUAL_SEED_KEYS.includes('manual_book_seed_v110') && LEGACY_MANUAL_SEED_KEYS.includes('manual_book_seed_v120') &&
-    LEGACY_MANUAL_SEED_KEYS.includes('manual_book_seed_v130'));
+    LEGACY_MANUAL_SEED_KEYS.includes('manual_book_seed_v130') && LEGACY_MANUAL_SEED_KEYS.includes('manual_book_seed_v140'));
   const appConfig = fs.readFileSync(path.join(root, 'AppScope', 'app.json5'), 'utf8');
   const versionMatch = /"versionName"\s*:\s*"([^"]+)"/.exec(appConfig);
   const appVersion = versionMatch ? versionMatch[1] : '';
@@ -136,7 +146,7 @@ const checks = [];
   check('manual version equals current project versionName and report', appVersion.length > 0 &&
     MANUAL_BOOK_VERSION === appVersion && report.manual_version === appVersion);
   check('manual current-version text/changelog equal project version', allText.includes(`当前手册版本：${appVersion}。`) &&
-    allText.includes(`v${appVersion} — 2026-12-25（当前版本）`));
+    allText.includes(`v${appVersion} — 2027-01-02（当前版本）`));
   check('Settings about text uses same project version', settingsSource.includes('APP_NAME} ' + appVersion + ' ·'));
   const annotations = buildManualAnnotations('manual-test', doc, 1700000000000);
   console.log('seed annotations:', annotations.map(a => `${a.kind}:${a.selectedText}:${a.startOffset}-${a.endOffset}`).join(' | '));

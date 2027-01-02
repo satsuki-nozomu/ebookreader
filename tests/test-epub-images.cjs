@@ -11,8 +11,11 @@ const ets = (rel) => path.join(root, 'entry', 'src', 'main', 'ets', rel);
 // HarmonyOS paths are absolute POSIX paths. ResourceHelper.collapsePath adds
 // a leading slash, so convert "/D:/..." back to "D:/..." only for Node fs calls.
 const nodePath = (p) => String(p).replace(/^\/([A-Za-z]:)/, '$1');
-const fixture = path.join(root, '.toolchain', 'fixtures', 'duqian-cache', 'extracted');
+const inlineFixture = process.argv[2];
+const fixture = inlineFixture ? path.resolve(inlineFixture, 'extracted') :
+  path.join(root, '.toolchain', 'fixtures', 'duqian-cache', 'extracted');
 if (!fs.existsSync(path.join(fixture, 'META-INF', 'container.xml'))) {
+  if (inlineFixture) throw new Error('Inline EPUB fixture not extracted: ' + fixture);
   console.log('fixture missing: extract user-duqian.epub to .toolchain/fixtures/duqian-cache/extracted first');
   process.exit(0);
 }
@@ -49,7 +52,12 @@ const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === '@kit.AbilityKit') return { common: {} };
   if (request === '@kit.BasicServicesKit') return { zlib: {}, BusinessError: class {}, cryptoFramework: {} };
-  if (request === '@kit.CoreFileKit') return { fileIo: { accessSync: (p) => fs.existsSync(nodePath(p)) } };
+  if (request === '@kit.CoreFileKit') return { fileIo: {
+    accessSync: (p) => fs.existsSync(nodePath(p)), statSync: (p) => fs.statSync(nodePath(p)),
+    OpenMode: { READ_ONLY: 0 }, openSync: (p) => ({ fd: fs.openSync(nodePath(p), 'r') }),
+    readSync: (fd, bytes, opts) => fs.readSync(fd, Buffer.from(bytes), 0, opts.length, null),
+    closeSync: (file) => fs.closeSync(file.fd),
+  } };
   if (request === '@kit.ArkTS') return {
     util: { Base64Helper: class { decodeSync(v) { return new Uint8Array(Buffer.from(v, 'base64')); } } }
   };
@@ -70,14 +78,40 @@ require.extensions['.ets'] = function (module, filename) {
     new Uint8Array(fs.readFileSync(path.join(rawDir, name))) } });
   const { EpubParser } = require(ets('parser/EpubParser.ets'));
   const context = {
-    bookId: 'duqian', bookTitle: '读前必看', filePath: path.join(root, '.toolchain', 'fixtures', 'duqian', 'user-duqian.epub'),
-    cacheDir: path.join(root, '.toolchain', 'fixtures', 'duqian-cache'), resourcesDir: '',
+    bookId: 'duqian', bookTitle: '读前必看', filePath: inlineFixture ? path.resolve(inlineFixture, 'fixture.epub') :
+      path.join(root, '.toolchain', 'fixtures', 'duqian', 'user-duqian.epub'),
+    cacheDir: path.dirname(fixture), resourcesDir: '',
     sourceEncoding: EncodingName.AUTO, txtChapterRegex: defaultTxtChapterRegex()
   };
   const doc = await new EpubParser().extractPlainText(context);
   console.log('title:', doc.metadata.title, 'chapters:', doc.chapters.length, 'images:', doc.images.length);
   for (const im of doc.images) console.log(' image', im.id, im.fileName, im.mimeType, 'exists=', fs.existsSync(nodePath(im.path)), im.path);
   const blocks = doc.chapters.flatMap(c => c.blocks);
+  if (inlineFixture) {
+    const spans = blocks.flatMap(b => b.spans);
+    const icon = spans.find(s => s.kind === 'note' && s.imageId);
+    const badge = spans.find(s => s.kind === 'note' && !s.imageId);
+    assert(icon && badge, 'image note and text badge must both resolve');
+    assert(doc.images.some(a => a.id === icon.imageId && a.fileName === 'note_icon.png'));
+    const iconBlock = blocks.find(b => b.spans.includes(icon));
+    const iconPosition = iconBlock.spans.indexOf(icon);
+    assert(iconBlock.spans[iconPosition - 1].text.endsWith('盂兰盆节'));
+    assert(iconBlock.spans[iconPosition + 1].text.startsWith('都过了耶'));
+    assert(doc.notes.find(n => n.id === icon.noteId).body.startsWith('• 编注'));
+    assert(!doc.notes.find(n => n.id === icon.noteId).body.includes('↩'));
+    const inlines = spans.filter(s => s.kind === 'image');
+    assert.deepStrictEqual(inlines.map(s => s.imageAlign), ['middle', 'baseline', 'middle', 'text-bottom']);
+    assert(inlines.every(s => s.text === '\uFFFC' && s.imageHeightEm > 0 && s.imageHeightEm <= 1.25));
+    assert(inlines[2].imageWidthEm > inlines[2].imageHeightEm, 'wide label must not become square');
+    const standalones = blocks.filter(b => b.kind === 'image');
+    assert.deepStrictEqual(standalones.map(b => b.alt), ['段间测试图片']);
+    const { buildInlineImageLineSlices } = require(ets('reader/ReaderPagination.ets'));
+    const lineBlock = { spans: [{ text: '甲' }, inlines[2], { text: '乙' }] };
+    assert.deepStrictEqual(buildInlineImageLineSlices(lineBlock, '甲\uFFFC乙', 3, 3),
+      [{ start: 0, end: 1 }, { start: 1, end: 2 }, { start: 2, end: 3 }]);
+    console.log('INLINE_EPUB_IMAGE_AND_NOTES_PASS');
+    return;
+  }
   const imageBlocks = blocks.filter(b => b.imageId);
   console.log('image blocks:', imageBlocks.length, imageBlocks.map(b => b.imageId).join(','));
   console.log('ruby spans:', blocks.flatMap(b => b.spans).filter(s => s.ruby).map(s => `${s.text}=${s.ruby}`).join(' | '));

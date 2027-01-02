@@ -35,7 +35,9 @@ export enum BlockKind {
 export enum InlineKind {
   TEXT = 'text',
   LINK = 'link',
-  NOTE = 'note'
+  NOTE = 'note',
+  // Image embedded in a text run, or a temporary standalone image marker.
+  IMAGE = 'image'
 }
 
 export enum DiagnosticLevel {
@@ -79,6 +81,13 @@ export interface InlineSpan {
   // Optional furigana/ruby reading displayed in small text above `text`.
   // Not part of the document's selectable plain text.
   ruby?: string;
+  // Also used by a linked footnote icon. Its one-character text fallback
+  // occupies the same UTF-16 slot as the rendered ImageSpan.
+  imageId?: string;
+  imageAlt?: string;
+  imageWidthEm?: number;
+  imageHeightEm?: number;
+  imageAlign?: string;
 }
 
 export interface PlainBlock {

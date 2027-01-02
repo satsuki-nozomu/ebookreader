@@ -9,6 +9,7 @@ import {
   textSpan
 } from './DocumentBuilder';
 import { HtmlExtractor } from './HtmlExtractor';
+import { InlineImageStyles } from './InlineImageStyle';
 import { XmlNode, parseXml, firstElement } from './XmlDom';
 import {
   BlockKind,
@@ -439,10 +440,37 @@ export class EpubParser extends BaseParser {
       const body = xhtml.firstDescendant('body');
       const xhtmlDir = archiveDirName(item.fullPath);
       const filePath = item.fullPath;
+      const imageStyles = new InlineImageStyles();
+      const stylesheetLinks = xhtml.descendants('link');
+      for (let j = 0; j < stylesheetLinks.length && j < 16; j++) {
+        const link = stylesheetLinks[j];
+        const href = link.attr('href').trim();
+        if (link.attr('rel').toLowerCase().split(/\s+/).indexOf('stylesheet') < 0 || href.length === 0 ||
+          href.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) {
+          continue;
+        }
+        const sheetPath = normalizeArchivePath(resolveArchiveHref(xhtmlDir, href));
+        const approved = manifestList.some((entry: EpubManifestItem): boolean =>
+          entry.fullPath === sheetPath && entry.mediaType === 'text/css');
+        if (approved) {
+          try {
+            if (fileSize(`${extractRoot}/${sheetPath}`) <= 131072) {
+              imageStyles.add(readXmlTextFromArchive(extractRoot, sheetPath));
+            }
+          } catch (error) {
+            // Optional styling must not prevent reading the spine item.
+          }
+        }
+      }
+      const styles = xhtml.descendants('style');
+      for (let j = 0; j < styles.length && j < 16; j++) {
+        imageStyles.add(styles[j].textContent().substring(0, 131072));
+      }
       const extractor = new HtmlExtractor(builder, context, {
         baseDir: `${extractRoot}/${xhtmlDir}`,
         createChaptersFromHeadings: false,
         noteIdPrefix: `epub:${filePath}#`,
+        imageStyles: imageStyles,
         linkMapper: (rawHref: string, chapterIndex: number): string => {
           const hash = rawHref.indexOf('#');
           const fragment = hash >= 0 ? rawHref.substring(hash + 1) : '';

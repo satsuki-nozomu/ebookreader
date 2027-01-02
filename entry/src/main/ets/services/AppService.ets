@@ -133,7 +133,7 @@ export function defaultReaderSettings(): ReaderSettings {
     textAlign: 'left',
     firstLineIndent: true,
     twoColumn: false,
-    pageAnimation: 'none',
+    pageAnimation: 'slide',
     theme: 'paper',
     customBackground: '#F5EFE7',
     customTextColor: '#302722',
@@ -171,7 +171,7 @@ function defaultAppSettings(): AppSettings {
 
 function defaultAppData(): AppData {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     books: [],
     folders: [],
     settings: defaultAppSettings(),
@@ -310,6 +310,13 @@ function normalizeAppData(raw: AppData): AppData {
     base.bgmTracks = raw.bgmTracks;
   }
   base.settings = normalizeSettings(raw.settings, base.settings);
+  // One-time animation migration for bookshelves saved before the gesture
+  // revision. The old default was 'none'; move those readers to translation.
+  if ((typeof raw.schemaVersion !== 'number' || raw.schemaVersion < 2) &&
+    base.settings.reader.pageAnimation === 'none') {
+    base.settings.reader.pageAnimation = 'slide';
+  }
+  base.schemaVersion = 2;
   if (base.settings.groupFilter.length > 0 && base.settings.groupFilter !== UNFILED_FILTER &&
     !folderNameExists(base.folders, base.settings.groupFilter)) {
     base.settings.groupFilter = '';

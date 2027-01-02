@@ -7,6 +7,7 @@ import {
   plainBlockText
 } from './DocumentBuilder';
 import { addImageByHref } from './ResourceHelper';
+import { InlineImageStyles, InlineImageStyle } from './InlineImageStyle';
 import { XmlNode, xmlLocalName } from './XmlDom';
 import {
   BlockKind,
@@ -28,6 +29,7 @@ export interface HtmlExtractorSettings {
   createChaptersFromHeadings: boolean;
   linkMapper?: HtmlLinkMapper;
   noteIdPrefix: string;
+  imageStyles?: InlineImageStyles;
 }
 
 interface InlineCollectResult {
@@ -118,7 +120,7 @@ function appendTextToSpans(spans: InlineSpan[], text: string, href: string, note
       last.text += text;
       return;
     }
-    if (href.length > 0 && last.kind === InlineKind.LINK && last.href === href &&
+    if (href.length > 0 && last.kind === InlineKind.LINK && last.imageId === undefined && last.href === href &&
       last.noteCandidate === noteCandidate && !lastHasRuby) {
       last.text += text;
       return;
@@ -131,6 +133,24 @@ export function tidyInlineSpans(spans: InlineSpan[]): InlineSpan[] {
   const kept: InlineSpan[] = [];
   for (let i = 0; i < spans.length; i++) {
     const span = spans[i];
+    if (span.kind === InlineKind.IMAGE) {
+      const imageCopy: InlineSpan = {
+        kind: InlineKind.IMAGE,
+        text: span.text,
+        href: '',
+        noteId: '',
+        noteCandidate: false,
+        targetChapter: -1,
+        targetBlock: -1,
+        imageId: span.imageId !== undefined ? span.imageId : '',
+        imageAlt: span.imageAlt !== undefined ? span.imageAlt : '',
+        imageWidthEm: span.imageWidthEm,
+        imageHeightEm: span.imageHeightEm,
+        imageAlign: span.imageAlign
+      };
+      kept.push(imageCopy);
+      continue;
+    }
     if (span.kind === InlineKind.NOTE) {
       if (span.text.length === 0) {
         span.text = '注';
@@ -161,7 +181,12 @@ export function tidyInlineSpans(spans: InlineSpan[]): InlineSpan[] {
       noteId: span.noteId,
       noteCandidate: span.noteCandidate,
       targetChapter: span.targetChapter,
-      targetBlock: span.targetBlock
+      targetBlock: span.targetBlock,
+      imageId: span.imageId,
+      imageAlt: span.imageAlt,
+      imageWidthEm: span.imageWidthEm,
+      imageHeightEm: span.imageHeightEm,
+      imageAlign: span.imageAlign
     };
     if (span.ruby !== undefined) {
       const ruby = span.ruby.replace(/\s+/g, ' ').trim();
@@ -174,7 +199,7 @@ export function tidyInlineSpans(spans: InlineSpan[]): InlineSpan[] {
   while (kept.length > 0) {
     const last = kept[kept.length - 1];
     last.text = last.text.replace(/[ \t]+$/g, '');
-    if (last.text.length > 0 || last.kind === InlineKind.NOTE) {
+    if (last.text.length > 0 || last.kind === InlineKind.NOTE || last.kind === InlineKind.IMAGE) {
       break;
     }
     kept.pop();
@@ -197,12 +222,14 @@ export class HtmlExtractor {
   private builder: ParsedDocumentBuilder;
   private context: ParserContext;
   private settings: HtmlExtractorSettings;
+  private imageStyles: InlineImageStyles;
   currentChapter: number = -1;
 
   constructor(builder: ParsedDocumentBuilder, context: ParserContext, settings: HtmlExtractorSettings) {
     this.builder = builder;
     this.context = context;
     this.settings = settings;
+    this.imageStyles = settings.imageStyles !== undefined ? settings.imageStyles : new InlineImageStyles();
   }
 
   private ensureChapter(): number {
@@ -238,6 +265,12 @@ export class HtmlExtractor {
 
   private extractNote(element: XmlNode, anchorId: string, chapter: number): void {
     let body = normalizeText(element.textContent());
+    const listItems = element.descendants('li');
+    // Preserve simple footnote lists instead of concatenating their entries.
+    if (listItems.length > 0 && listItems.map((item: XmlNode): string => item.textContent()).join('')
+      .replace(/\s/g, '') === body.replace(/\s/g, '')) {
+      body = listItems.map((item: XmlNode): string => `• ${normalizeText(item.textContent())}`).join('\n');
+    }
     body = body.replace(/\s*[↩⏎↑]\s*$/g, '').trim();
     if (body.length === 0) {
       return;
@@ -274,26 +307,84 @@ export class HtmlExtractor {
   private addInlineCollected(chapter: number, kind: BlockKind, result: InlineCollectResult,
     extraAnchors: string[], level: number = 0, forceBlock: boolean = false): number {
     const spans = tidyInlineSpans(result.spans);
-    let blockIndex = -1;
-    if (spans.length > 0 || forceBlock) {
-      const anchors: string[] = [];
-      for (let i = 0; i < extraAnchors.length; i++) {
-        if (extraAnchors[i].length > 0 && anchors.indexOf(extraAnchors[i]) < 0) {
-          anchors.push(extraAnchors[i]);
+    const pendingAnchors: string[] = [];
+    for (let i = 0; i < extraAnchors.length; i++) {
+      if (extraAnchors[i].length > 0 && pendingAnchors.indexOf(extraAnchors[i]) < 0) {
+        pendingAnchors.push(extraAnchors[i]);
+      }
+    }
+    for (let i = 0; i < result.anchors.length; i++) {
+      if (result.anchors[i].length > 0 && pendingAnchors.indexOf(result.anchors[i]) < 0) {
+        pendingAnchors.push(result.anchors[i]);
+      }
+    }
+
+    let firstBlockIndex = -1;
+    let textRun: InlineSpan[] = [];
+    const addTextRun = (): void => {
+      if (textRun.length === 0) {
+        return;
+      }
+      const blockIndex = this.builder.addBlock(chapter, kind, textRun, level, '', '', pendingAnchors.slice());
+      if (firstBlockIndex < 0) {
+        firstBlockIndex = blockIndex;
+      }
+      pendingAnchors.length = 0;
+      textRun = [];
+    };
+
+    const hasText = spans.some((span: InlineSpan): boolean =>
+      span.kind !== InlineKind.IMAGE && span.text.trim().length > 0);
+    let previousWasImage = false;
+    for (let i = 0; i < spans.length; i++) {
+      const span = spans[i];
+      if (span.kind !== InlineKind.IMAGE || (hasText && span.imageWidthEm !== undefined)) {
+        if (previousWasImage && textRun.length === 0) {
+          span.text = span.text.replace(/^[\s]+/, '');
+          if (span.text.length === 0 && span.kind !== InlineKind.NOTE) {
+            continue;
+          }
+        }
+        previousWasImage = false;
+        textRun.push(span);
+        continue;
+      }
+
+      if (textRun.length > 0) {
+        const last = textRun[textRun.length - 1];
+        last.text = last.text.replace(/[\s]+$/, '');
+        if (last.text.length === 0 && last.kind !== InlineKind.NOTE) {
+          textRun.pop();
+        }
+        addTextRun();
+      }
+
+      const imageId = span.imageId !== undefined ? span.imageId : '';
+      let asset: ImageAsset | undefined = undefined;
+      for (let j = 0; j < result.images.length; j++) {
+        if (result.images[j].id === imageId) {
+          asset = result.images[j];
+          break;
         }
       }
-      for (let i = 0; i < result.anchors.length; i++) {
-        if (result.anchors[i].length > 0 && anchors.indexOf(result.anchors[i]) < 0) {
-          anchors.push(result.anchors[i]);
+      if (asset !== undefined) {
+        const blockIndex = this.builder.addImage(chapter, asset,
+          span.imageAlt !== undefined && span.imageAlt.length > 0 ? span.imageAlt : asset.alt,
+          pendingAnchors.slice());
+        if (firstBlockIndex < 0) {
+          firstBlockIndex = blockIndex;
         }
+        pendingAnchors.length = 0;
       }
-      blockIndex = this.builder.addBlock(chapter, kind, spans.length > 0 ? spans : [textSpan('')],
-        level, '', '', anchors);
+      previousWasImage = true;
     }
-    for (let i = 0; i < result.images.length; i++) {
-      this.builder.addImage(chapter, result.images[i], result.images[i].alt);
+    addTextRun();
+
+    if (firstBlockIndex < 0 && forceBlock) {
+      firstBlockIndex = this.builder.addBlock(chapter, kind, [textSpan('')], level,
+        '', '', pendingAnchors);
     }
-    return blockIndex;
+    return firstBlockIndex;
   }
 
   private collectInlineInto(node: XmlNode, spans: InlineSpan[], images: ImageAsset[],
@@ -320,9 +411,52 @@ export class HtmlExtractor {
         src = node.attr('xlink:href').trim();
       }
       if (src.length > 0) {
-        const asset = addImageByHref(this.builder, this.context, src, node.attr('alt'), this.settings.baseDir);
+        const alt = node.attr('alt');
+        const asset = addImageByHref(this.builder, this.context, src, alt, this.settings.baseDir);
+        const localTarget = href.indexOf('#') >= 0 && !href.startsWith('//') &&
+          (href.startsWith('@chapter:') || !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href));
+        const labeledAsNote = /^(?:note|footnote|endnote|noteref|注|注释|脚注)$/i.test(alt.trim()) ||
+          /(?:^|\/)(?:note|footnote|noteref)\.(?:png|gif|jpe?g|svg|webp)(?:[?#]|$)/i.test(src);
+        if (localTarget && (noteCandidate || labeledAsNote)) {
+          const marker = linkSpan('注', href, true);
+          if (asset !== undefined) {
+            marker.imageId = asset.id;
+            marker.imageAlt = alt;
+            marker.imageWidthEm = 0.95;
+            marker.imageHeightEm = 0.95;
+            marker.imageAlign = 'super';
+          }
+          spans.push(marker);
+          return;
+        }
         if (asset !== undefined) {
           images.push(asset);
+          const marker: InlineSpan = {
+            kind: InlineKind.IMAGE,
+            text: '',
+            href: '',
+            noteId: '',
+            noteCandidate: false,
+            targetChapter: -1,
+            targetBlock: -1,
+            imageId: asset.id,
+            imageAlt: node.attr('alt')
+          };
+          const style: InlineImageStyle = this.imageStyles.forImage(node);
+          const small = asset.width > 0 && asset.height > 0 && Math.max(asset.width, asset.height) <= 96;
+          const declaredInline = style.display === 'inline' || (style.display === 'inline-block' &&
+            (style.height > 0 || style.width > 0)) || (style.height > 0 && style.height <= 1.5);
+          if (style.display !== 'block' && (small || declaredInline)) {
+            const ratio = asset.width > 0 && asset.height > 0 ? asset.width / asset.height : 1;
+            const requestedHeight = style.height > 0 ? style.height : (style.width > 0 ? style.width / ratio : 1);
+            const width = style.width > 0 ? Math.min(style.width, requestedHeight * ratio) : requestedHeight * ratio;
+            const scale = Math.min(1, 3 / width, 1.25 / (width / ratio));
+            marker.text = '\uFFFC';
+            marker.imageWidthEm = width * scale;
+            marker.imageHeightEm = width * scale / ratio;
+            marker.imageAlign = style.align;
+          }
+          spans.push(marker);
         }
       }
       return;
@@ -512,21 +646,8 @@ export class HtmlExtractor {
       } else if (chapter < 0) {
         chapter = this.ensureChapter();
       }
-      const spans = tidyInlineSpans(inline.spans);
-      const anchors: string[] = [];
-      if (elementId.length > 0) {
-        anchors.push(elementId);
-      }
-      for (let i = 0; i < inline.anchors.length; i++) {
-        if (anchors.indexOf(inline.anchors[i]) < 0) {
-          anchors.push(inline.anchors[i]);
-        }
-      }
-      this.builder.addBlock(chapter, BlockKind.HEADING, spans.length > 0 ? spans : [textSpan(title)],
-        level, '', '', anchors);
-      for (let i = 0; i < inline.images.length; i++) {
-        this.builder.addImage(chapter, inline.images[i], inline.images[i].alt);
-      }
+      const restored = this.withElementAnchor(inline, elementId);
+      this.addInlineCollected(chapter, BlockKind.HEADING, restored, [], level, true);
       return chapter;
     }
     if (tag === 'img' || tag === 'image') {

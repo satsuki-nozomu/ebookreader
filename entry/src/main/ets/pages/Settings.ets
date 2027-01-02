@@ -709,7 +709,7 @@ struct Settings {
 
             Column() {
               this.sectionTitle('关于与能力限制')
-              Text(`${APP_NAME} 1.4.0 · ${BUNDLE_NAME} · 模块 entry`)
+              Text(`${APP_NAME} 1.4.1 · 行间图与手势优化 · ${BUNDLE_NAME} · 模块 entry`)
                 .fontSize(12)
                 .fontColor('#75675F')
                 .width('100%')

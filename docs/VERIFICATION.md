@@ -1,9 +1,18 @@
-# みゃー姉 v1.4.0 验证记录
+# みゃー姉 v1.4.1 验证记录
 
-验证日期：2026-12-25 初版；**2026-12-26 用户反馈修复后复验（当前交付值）**
+验证日期：2027-01-02（v1.4.1 当前交付值）；以下 v1.4.0 记录保留为历史归档
 最终 HAP：`dist/ebookreader-entry-default-unsigned.hap`
-大小：`2,855,736` 字节
-SHA-256：`b9605353264e8469c3fc43d2a331ed8b0f0b5fef5609eed6b6356524628c2659`
+大小：`2,881,233` 字节
+SHA-256：`32c4dc4b7b61c4bccfae1b963c9eb0b32a3e6879816ac0773c1cba0015f50c9c`
+
+## 0. v1.4.1 当前复验（2027-01-02）
+
+- 行间图片与注标：EPUB/HTML 段落中的小图保留正文顺序；有限 CSS 读取 `em` 相对尺寸、宽高比和垂直对齐；段间大图继续独立显示。图片式脚注图标走正文行内 ImageSpan，文字注标显示红色圆角徽章；注释卡片在点击位置附近展开，列表脚注保留项目符号。
+- 手势：左右区域点击分别上一页/下一页，中间三分之一点击显隐菜单；水平滑动不限制起手区域，方向锁定、18vp 起判、8vp 触摸位移过滤、快速轻扫、点击去重与 18vp 系统边缘保护。长按选择后拖动选择柄不再清空选区或触发翻页；`onActionCancel` 复位方向/起点。
+- 动画：默认 200ms 整页平移，下一页从右进入、上一页从左进入；页面索引/进度/渲染 key 在动画前同步提交；旧版本默认 `none` 在 schemaVersion<2 时一次性迁移为 `slide`。
+- 手册：v1.4.1，rawfile 310,754 字节，SHA-256 `da5badb47bd4593f79f75a5e29b684ecccedff69f2eb108dbabd6a4c880b2d55`，解析 10 章、198 块、3 弹注、3 ruby、2 张图片、9 个顶层 TOC；`MANUAL_SEED_KEY=manual_book_seed_v141`，legacy 包含 v110/v120/v130/v140；手册测试 33 项通过。
+- 回归：15 个 Node 测试文件全部 exit 0；用户提供的 EPUB 图片式脚注集成测试通过；clean build `BUILD SUCCESSFUL in 29 s 134 ms`，0 ArkTS error；`verify_hap.py` 32/32 PASS；最终 HAP 2,881,233 字节、SHA-256 `32c4dc4b7b61c4bccfae1b963c9eb0b32a3e6879816ac0773c1cba0015f50c9c`。
+- 实机状态：v1.4.1 的自动化与构建校验已通过；该版本的最终手势手感和手册展示仍以安装后的手机实测为准。
 
 ## 1. 构建
 
@@ -49,7 +58,7 @@ SHA-256：`b9605353264e8469c3fc43d2a331ed8b0f0b5fef5609eed6b6356524628c2659`
 覆盖的关键项包括：
 
 - zip 完整性，原始/最终哈希相等，`ets/modules.abc` 存在
-- `bundleName=com.example.ebookreader`，模块 `entry`，版本 `versionName=1.4.0` / `versionCode=1000400`
+- `bundleName=com.example.ebookreader`，模块 `entry`，版本 `versionName=1.4.1` / `versionCode=1000403`
 - release/非 debug，无权限声明，无签名条目
 - 应用名、图标资源、startIcon 来源与哈希
 - 7 个页面注册（包含新增的 `pages/ReadingStats`）；verify 使用 `all_required_pages_registered` 检查全部页面，`HAP_VERIFY.json` 的 pages 列表包含 7 项
@@ -58,11 +67,11 @@ SHA-256：`b9605353264e8469c3fc43d2a331ed8b0f0b5fef5609eed6b6356524628c2659`
 
 ## 3. 内置手册
 
-- rawfile：309,413 字节，SHA-256 `5bfa98e96a9d31e8a0d65595c6e25e905442a1882a219e3672febf574219b1ea`
-- 实际解析：10 章（封面 + 9 章），187 个内容块，3 条弹注、3 个 ruby、2 张图片、9 个顶层 TOC 项
-- `docs/MANUAL_EPUB_REPORT.json`：`manual_version="1.4.0"`，哈希/大小与 rawfile 一致
-- 手册版本一致性：AppScope versionName、ManualBook `MANUAL_BOOK_VERSION`、报告 manual_version、Settings 关于文字都是 1.4.0；legacy keys 包含 v110/v120/v130
-- `node tests/test-manual-book.cjs`：31/31 通过
+- rawfile：310,754 字节，SHA-256 `da5badb47bd4593f79f75a5e29b684ecccedff69f2eb108dbabd6a4c880b2d55`
+- 实际解析：10 章（封面 + 9 章），198 个内容块，3 条弹注、3 个 ruby、2 张图片、9 个顶层 TOC 项
+- `docs/MANUAL_EPUB_REPORT.json`：`manual_version="1.4.1"`，哈希/大小与 rawfile 一致
+- 手册版本一致性：AppScope versionName、ManualBook `MANUAL_BOOK_VERSION`、报告 manual_version、Settings 关于文字都是 1.4.1；legacy keys 包含 v110/v120/v130/v140
+- `node tests/test-manual-book.cjs`：33/33 通过
 
 ## 4. Node 测试（构建前）
 

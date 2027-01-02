@@ -1,9 +1,17 @@
-# みゃー姉 v1.4.0 构建报告
+# みゃー姉 v1.4.1 构建报告
 
-构建日期：2026-12-25 初版；**2026-12-26 用户反馈修复后重新 clean build（当前交付值）**
+构建日期：2027-01-02（v1.4.1 当前交付值）；以下 v1.4.0 修订记录保留为历史归档
 工程：`D:\work\ebookreader`（工程名 `ebookreader`，模块 `entry`）
 包名：`com.example.ebookreader`
-版本：`versionName=1.4.0`，`versionCode=1000400`
+版本：`versionName=1.4.1`，`versionCode=1000403`
+
+## v1.4.1 当前构建（2027-01-02）
+
+- 交付范围：行间图片与图片式注标、方向锁定与点击分区手势、200ms 整页平移、旧动画设置一次性迁移，以及《食用指北》v1.4.1。
+- 手册生成：`tools/make_manual_epub.py` 重建 rawfile，`310,754` 字节，SHA-256 `da5badb47bd4593f79f75a5e29b684ecccedff69f2eb108dbabd6a4c880b2d55`；实际解析 10 章、198 个内容块、3 条弹注、3 个 ruby、2 张图片（含一处真实行内小图示例）、9 个顶层 TOC 项。
+- 测试：15 个 Node 测试文件全部 exit 0；其中手册 33 项、解析器 13 项、手势 6 项、图片尺寸 5 项、分页 16 项；用户提供的 EPUB 图片式脚注集成测试通过。
+- clean build：`BUILD SUCCESSFUL in 29 s 134 ms`，0 ArkTS error；`verify_hap.py` **32/32 PASS**。
+- 最终 HAP：`2,881,233` 字节，SHA-256 `32c4dc4b7b61c4bccfae1b963c9eb0b32a3e6879816ac0773c1cba0015f50c9c`；版本 `1.4.1` / `1000403`。
 
 ## 0. 2026-12-26 修订
 

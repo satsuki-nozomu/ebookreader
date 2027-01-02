@@ -19,7 +19,7 @@ const ok = (name) => checks.push(name);
 const notePopup = read('components/NotePopup.ets');
 assert.ok(notePopup.includes('private currentNote(): NoteItem'));
 assert.ok(notePopup.includes('private panel()'));
-assert.ok(notePopup.includes('Text(this.currentNote().title)'));
+assert.ok(notePopup.includes("Text(this.iconReference ? '注释' : this.currentNote().title)"));
 assert.ok(notePopup.includes('Text(this.currentNote().body)'));
 assert.ok(notePopup.includes('this.panel()'));
 assert.ok(!notePopup.includes('private panel(note: NoteItem)'), 'note must not be captured by value');
@@ -27,6 +27,10 @@ assert.ok(!notePopup.includes('this.panel(this.noteAt('), 'build must not pass s
 ok('NotePopup derives current title/body from live index and notes props');
 
 const reader = read('pages/Reader.ets');
+assert.ok(reader.includes('ImageSpan(uriForPath(this.inlineImagePath(piece.source)))'));
+assert.ok(reader.includes('event.windowY, span.imageId !== undefined'));
+assert.ok(notePopup.includes('this.anchorY + 16') && notePopup.includes('this.viewportHeight - this.anchorY + 16'));
+ok('image footnotes render inline and open the nearby floating note card');
 const panel = read('components/AnnotationPanel.ets');
 const service = read('services/AppService.ets');
 const models = read('model/Models.ets');

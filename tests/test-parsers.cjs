@@ -21,8 +21,16 @@ Module._load = function (request, parent, isMain) {
     };
   }
   if (request === './ResourceHelper' || request.endsWith('/ResourceHelper')) {
+    let imageId = 0;
     return {
-      addImageByHref: () => undefined,
+      addImageByHref: (builder, context, href, alt) => {
+        const asset = {
+          id: `test_image_${imageId++}`, fileName: href.split('/').pop(), originalHref: href,
+          path: `/tmp/${href.split('/').pop()}`, mimeType: 'image/png', alt, width: 800, height: 600
+        };
+        builder.ensureImage(asset);
+        return asset;
+      },
       mimeFromExtension: (ext) => ext === 'png' ? 'image/png' : 'image/jpeg',
       extensionFromMime: () => 'jpg',
       parseDataUri: () => undefined,
@@ -137,6 +145,52 @@ test('HTML: unresolved internal link keeps its target when anchor exists', () =>
   const link = doc.chapters[0].blocks[1].spans.find(s => s.kind === 'link');
   assert(link);
   assert.strictEqual(link.targetChapter, 1);
+});
+test('HTML: inline images preserve source order between surrounding text', () => {
+  const html = '<html><body><h1>章节</h1><p>图片前文字 <img src="illustration.png" alt="插图"/> 图片后文字。</p></body></html>';
+  const doc = buildHtmlDocument(html, ctx);
+  const blocks = doc.chapters[0].blocks;
+  assert.strictEqual(doc.images.length, 1);
+  assert.strictEqual(blocks.length, 4, 'heading plus text/image/text should produce three ordered flow blocks');
+  assert.strictEqual(blocks[1].spans.map(s => s.text).join(''), '图片前文字');
+  assert.strictEqual(blocks[2].kind, 'image');
+  assert.strictEqual(blocks[2].imageId, doc.images[0].id);
+  assert.strictEqual(blocks[2].alt, '插图');
+  assert.strictEqual(blocks[3].spans.map(s => s.text).join(''), '图片后文字。');
+});
+test('HTML: a font-sized image in a paragraph keeps its ratio and character slot', () => {
+  const doc = buildHtmlDocument('<body><h1>章</h1><p>甲<img src="label.png" ' +
+    'style="display:inline;height:1.25em;vertical-align:text-bottom" alt="标签"/>乙</p></body>', ctx);
+  const blocks = doc.chapters[0].blocks;
+  assert.strictEqual(blocks.length, 2);
+  const spans = blocks[1].spans;
+  assert.deepStrictEqual(spans.map(s => s.text), ['甲', '\uFFFC', '乙']);
+  assert.strictEqual(spans[1].kind, 'image');
+  assert.strictEqual(spans[1].imageAlign, 'text-bottom');
+  assert.strictEqual(spans[1].imageHeightEm, 1.25);
+  assert.ok(Math.abs(spans[1].imageWidthEm / spans[1].imageHeightEm - 800 / 600) < 0.001);
+});
+test('HTML/EPUB: a linked note icon stays in the text and resolves to the note body', () => {
+  const html = '<body><h1>章</h1><p>节日<a href="#ref-a"><sup><img src="badge.png" alt="note"/></sup></a>过后。</p>' +
+    '<aside id="ref-a" epub:type="footnote"><ul><li>第一项。</li><li>第二项。</li></ul></aside></body>';
+  const doc = buildHtmlDocument(html, ctx);
+  const blocks = doc.chapters[0].blocks;
+  assert.strictEqual(blocks.length, 2);
+  const spans = blocks[1].spans;
+  assert.deepStrictEqual(spans.map(span => span.text), ['节日', '注', '过后。']);
+  assert.strictEqual(spans[1].kind, 'note');
+  assert.strictEqual(spans[1].imageId, doc.images[0].id);
+  assert.strictEqual(doc.notes.find(note => note.id === spans[1].noteId).body, '• 第一项。\n• 第二项。');
+  const { sliceFragmentBlock } = require(ets('reader/ReaderPagination.ets'));
+  assert.strictEqual(sliceFragmentBlock(blocks[1], 2, 3).spans[0].imageId, doc.images[0].id);
+});
+test('HTML: a note icon link can resolve a plain list item without EPUB semantics', () => {
+  const html = '<body><h1>章</h1><p>正文<a href="#remark-1"><img src="note.png"/></a>继续。</p>' +
+    '<ul><li id="remark-1">说明。</li></ul></body>';
+  const doc = buildHtmlDocument(html, ctx);
+  const marker = doc.chapters[0].blocks[1].spans[1];
+  assert.strictEqual(marker.kind, 'note');
+  assert.strictEqual(doc.notes.find(note => note.id === marker.noteId).body, '• 说明。');
 });
 test('HTML: ruby base and annotation are extracted separately and rp is ignored', () => {
   const html = '<html><body>' +

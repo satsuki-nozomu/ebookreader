@@ -1,12 +1,12 @@
-# v1.4.0 目录与新增文件（摘要）
+# v1.4.1 目录与新增文件（摘要）
 
-旧版完整树见 `docs/DIRECTORY_TREE-1.3.0.md`。1.4.0 关键文件：
+旧版完整树见 `docs/DIRECTORY_TREE-1.3.0.md`。1.4.1 关键文件：
 
 ```
 ebookreader/
-  AppScope/app.json5                         versionName 1.4.0 / versionCode 1000400
-  README.md                                  v1.4.0 交付数据
-  RELEASE_NOTES.md                           v1.4.0 发行说明
+  AppScope/app.json5                         versionName 1.4.1 / versionCode 1000403
+  README.md                                  v1.4.1 项目介绍
+  RELEASE_NOTES.md                           v1.4.1 发行说明
   entry/src/main/ets/
     common/TextCleanup.ets                   空行清理纯函数
     model/Models.ets                         PageFragment/ReadingPage/DailyBookStat/BgmTrack/BgmSettings/新 ReaderSettings 字段

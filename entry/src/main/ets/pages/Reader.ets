@@ -93,6 +93,13 @@ import {
   ImageRenderLayout
 } from '../reader/ImageLayoutRule';
 
+const PAGE_SLIDE_DURATION_MS: number = 200;
+const SWIPE_AXIS_DEBOUNCE: number = 1.35;
+const SYSTEM_EDGE_GUARD_VP: number = 18;
+const READING_TAP_DEBOUNCE_MS: number = 180;
+const TAP_TOUCH_SLOP_VP: number = 8;
+const TAP_MOVE_GRACE_MS: number = 220;
+
 interface ReaderReturnPosition {
   chapterIndex: number;
   charOffset: number;
@@ -157,6 +164,10 @@ struct Reader {
   @State notePopupVisible: boolean = false;
   @State notePopupNotes: NoteItem[] = [];
   @State notePopupIndex: number = 0;
+  @State noteAnchorY: number = 0;
+  @State noteFromIcon: boolean = false;
+  @State readerHeight: number = 520;
+  private readerWindowTop: number = 0;
   @State imageSheetVisible: boolean = false;
   @State selectedImageName: string = '';
   @State selectedImageHref: string = '';
@@ -206,7 +217,12 @@ struct Reader {
   private lastInteractiveTapAt: number = 0;
   private lastBarsToggleAt: number = 0;
   private lastPageTurnAt: number = 0;
+  private lastReadingTapAt: number = 0;
   private swipeStartX: number = -1;
+  private panAxis: string = '';
+  private touchDownX: number = -1;
+  private touchDownY: number = -1;
+  private lastTouchMoveAt: number = 0;
 
   aboutToAppear(): void {
     this.registerForegroundListener();
@@ -883,8 +899,11 @@ struct Reader {
           this.pageOpacity = 1;
         });
       } else if (animation === 'slide') {
-        this.pageOffsetX = direction * 18;
-        animateTo({ duration: 160, curve: Curve.EaseOut }, () => {
+        // A single committed page slides in from the entering side. The page
+        // index/progress were already updated synchronously above, so rapid
+        // page turns never wait for this visual transition.
+        this.pageOffsetX = direction * this.viewWidth;
+        animateTo({ duration: PAGE_SLIDE_DURATION_MS, curve: Curve.EaseOut }, () => {
           this.pageOffsetX = 0;
         });
       }
@@ -947,35 +966,88 @@ struct Reader {
   }
 
   private handleReadingTapAt(x: number, y: number): void {
-    if (this.loading || this.errorText.length > 0 || this.panelMode.length > 0 ||
-      this.notePopupVisible || this.annotationEditorVisible || this.imageSheetVisible ||
-      this.viewerVisible) {
-      return;
-    }
-    if (this.selBlockIndex >= 0) {
-      this.clearTextSelection();
-      return;
-    }
-    if (Date.now() - this.lastInteractiveTapAt < 450) {
+    if (this.isReadingInteractionBlocked()) {
       return;
     }
     const now = Date.now();
+    if (this.selBlockIndex >= 0) {
+      this.clearTextSelection();
+      this.lastReadingTapAt = now;
+      return;
+    }
+    if (now - this.lastInteractiveTapAt < 450) {
+      return;
+    }
+    // onClick and TapGesture can both report the same physical tap. Keep only
+    // the first callback, but allow genuinely rapid, separate taps.
+    if (now - this.lastReadingTapAt < READING_TAP_DEBOUNCE_MS) {
+      return;
+    }
     if (now - this.lastBarsToggleAt < 220 || now - this.lastPageTurnAt < 350) {
       return;
     }
-    // The whole middle third of the reading area is the full-screen target.
-    // No vertical strip is excluded: the Scroll area itself already excludes
-    // the top/bottom toolbars.
-    if (x < this.viewWidth / 3 || x > this.viewWidth * 2 / 3) {
+    // A system click callback can still arrive after a small swipe that was
+    // below the pan threshold. Reject it so a jittery touch never turns a page
+    // or toggles the menu by accident.
+    if (now - this.lastTouchMoveAt < TAP_MOVE_GRACE_MS) {
+      return;
+    }
+    if (this.isSystemEdge(x)) {
+      return;
+    }
+    this.lastReadingTapAt = now;
+    // The outer thirds turn pages; the middle third is the menu target.
+    if (x < this.viewWidth / 3) {
+      this.prevPage();
+      return;
+    }
+    if (x > this.viewWidth * 2 / 3) {
+      this.nextPage();
       return;
     }
     this.barsVisible = !this.barsVisible;
     this.lastBarsToggleAt = now;
   }
 
+  private isReadingInteractionBlocked(): boolean {
+    return this.loading || this.errorText.length > 0 || this.panelMode.length > 0 ||
+      this.notePopupVisible || this.annotationEditorVisible || this.imageSheetVisible ||
+      this.viewerVisible || this.bgmPanelVisible;
+  }
+
+  private isSystemEdge(x: number): boolean {
+    return x <= SYSTEM_EDGE_GUARD_VP || x >= this.viewWidth - SYSTEM_EDGE_GUARD_VP;
+  }
+
+  private resetReadingPan(): void {
+    this.swipeStartX = -1;
+    this.panAxis = '';
+  }
+
+  private classifyReadingPan(event: GestureEvent): void {
+    if (this.panAxis.length > 0) {
+      return;
+    }
+    const absDx = Math.abs(event.offsetX);
+    const absDy = Math.abs(event.offsetY);
+    if (Math.max(absDx, absDy) < 12) {
+      return;
+    }
+    if (absDx >= absDy * SWIPE_AXIS_DEBOUNCE) {
+      this.panAxis = 'horizontal';
+    } else if (absDy >= absDx * SWIPE_AXIS_DEBOUNCE) {
+      this.panAxis = 'vertical';
+    }
+  }
+
+  private onReadingSwipeUpdate(event: GestureEvent): void {
+    this.classifyReadingPan(event);
+  }
+
   private onReadingSwipeStart(event: GestureEvent): void {
+    this.panAxis = '';
     if (event.fingerList !== undefined && event.fingerList.length > 0) {
-      this.swipeStartX = event.fingerList[0].localX;
+      this.swipeStartX = event.fingerList[0].localX - event.offsetX;
     } else {
       this.swipeStartX = -1;
     }
@@ -991,18 +1063,16 @@ struct Reader {
     return 48;
   }
 
-  // A single PanGesture handles all directions. Horizontal page turning has
-  // priority whenever horizontal displacement dominates; otherwise a vertical
-  // gesture in the middle third toggles the toolbars. Only one branch and one
-  // effect can run for a gesture.
+  // One PanGesture handles both axes. The first dominant direction locks for
+  // the rest of the touch so a diagonal drag cannot become a click + pan or
+  // switch between page turning and toolbar toggling halfway through.
   private handleReadingPan(event: GestureEvent): void {
-    if (this.loading || this.errorText.length > 0 || this.panelMode.length > 0 ||
-      this.notePopupVisible || this.annotationEditorVisible || this.imageSheetVisible ||
-      this.viewerVisible) {
+    if (this.isReadingInteractionBlocked()) {
       return;
     }
     if (this.selBlockIndex >= 0) {
-      this.clearTextSelection();
+      // A drag during long-press selection can move either selection handle.
+      // It must not page, toggle the menu, or clear the selected text.
       return;
     }
     const dx = event.offsetX;
@@ -1011,28 +1081,23 @@ struct Reader {
     if (startX < 0 && event.fingerList !== undefined && event.fingerList.length > 0) {
       startX = event.fingerList[0].localX - dx;
     }
-    if (startX < 0) {
+    if (startX < 0 || this.isSystemEdge(startX)) {
       return;
     }
     const absDx = Math.abs(dx);
     const absDy = Math.abs(dy);
     const now = Date.now();
-    // 1) Page turning first. Only the START position matters:
-    // left 3/8 start + swipe right = previous page;
-    // right 3/8 start + swipe left = next page.
-    if (this.settings.swipePageEnabled && absDx > absDy * 1.1) {
-      if (absDx < this.horizontalSwipeThreshold()) {
+    this.classifyReadingPan(event);
+    if (this.settings.swipePageEnabled && this.panAxis === 'horizontal') {
+      // Short but fast flicks are valid; slow drags need the full distance
+      // threshold selected by the sensitivity setting.
+      const threshold = this.horizontalSwipeThreshold();
+      const quickFlick = absDx >= Math.max(16, threshold * 0.65) &&
+        Math.abs(event.velocityX) >= 700;
+      if (absDx < absDy * 1.1 || (absDx < threshold && !quickFlick)) {
         return;
       }
-      if (now - this.lastBarsToggleAt < 350) {
-        return;
-      }
-      const startsLeft = startX <= this.viewWidth * 3 / 8;
-      const startsRight = startX >= this.viewWidth * 5 / 8;
-      if (dx > 0 && !startsLeft) {
-        return;
-      }
-      if (dx < 0 && !startsRight) {
+      if (now - this.lastBarsToggleAt < 250) {
         return;
       }
       this.lastPageTurnAt = now;
@@ -1044,10 +1109,9 @@ struct Reader {
       }
       return;
     }
-    // 2) Vertical fallback only in the middle third: slide down hides bars,
-    // slide up shows them. If the horizontal branch was not applicable this
-    // gesture is ignored rather than producing a second effect.
-    if (absDy < 42 || absDy < absDx * 1.2) {
+    // Vertical swipes retain their existing toolbar behavior, but only in the
+    // middle third. A locked horizontal gesture never falls through here.
+    if (this.panAxis !== 'vertical' || absDy < 42 || absDy < absDx * 1.2) {
       return;
     }
     if (startX < this.viewWidth / 3 || startX > this.viewWidth * 2 / 3) {
@@ -1163,7 +1227,7 @@ struct Reader {
     return undefined;
   }
 
-  private showNote(note: NoteItem): void {
+  private showNote(note: NoteItem, windowY: number, fromIcon: boolean): void {
     let index = 0;
     for (let i = 0; i < this.notes.length; i++) {
       if (this.notes[i].id === note.id) {
@@ -1173,15 +1237,17 @@ struct Reader {
     }
     this.notePopupNotes = this.notes.slice();
     this.notePopupIndex = index;
+    this.noteAnchorY = clamp(windowY - this.readerWindowTop, 0, this.readerHeight);
+    this.noteFromIcon = fromIcon;
     this.notePopupVisible = true;
   }
 
-  private openSpan(span: InlineSpan): void {
+  private openSpan(span: InlineSpan, event: ClickEvent): void {
     this.lastInteractiveTapAt = Date.now();
     if (span.kind === InlineKind.NOTE) {
       const note = this.findNote(span.noteId);
       if (note !== undefined) {
-        this.showNote(note);
+        this.showNote(note, event.windowY, span.imageId !== undefined);
         return;
       }
       if (span.targetChapter >= 0) {
@@ -1911,6 +1977,10 @@ struct Reader {
         continue;
       }
       const ruby = span.ruby !== undefined ? span.ruby : '';
+      if (span.imageId !== undefined) {
+        pushToken(span.text, '', span.kind, false, span);
+        continue;
+      }
       if (ruby.length > 0) {
         pushToken(span.text, ruby, span.kind, false, span);
         continue;
@@ -1960,7 +2030,18 @@ struct Reader {
               .fontColor(this.colors().accent)
           }
           ForEach(line, (token: RubyToken, tokenIndex: number) => {
-            if (token.ruby.length > 0) {
+            if (this.inlineImagePath(token.source).length > 0) {
+              Image(uriForPath(this.inlineImagePath(token.source)))
+                .width(this.inlineImageWidth(token.source, pageBlock.block))
+                .height(this.inlineImageHeight(token.source, pageBlock.block))
+                .objectFit(ImageFit.Contain)
+                .draggable(false)
+                .alignSelf(token.source.imageAlign === 'super' ? ItemAlign.Start :
+                  (token.source.imageAlign === 'middle' ? ItemAlign.Center : ItemAlign.End))
+                .onClick((event: ClickEvent) => this.openInlineImage(token.source, event))
+            } else if (token.kind === InlineKind.IMAGE) {
+              Text('□').fontSize(this.blockBaseFontSize(pageBlock.block))
+            } else if (token.ruby.length > 0) {
               Column() {
                 Text(token.ruby)
                   .fontSize(this.rubyFontSize())
@@ -1979,9 +2060,9 @@ struct Reader {
               }
               .alignItems(HorizontalAlign.Center)
               .margin({ left: 1, right: 1 })
-              .onClick(() => {
-                if (token.kind !== InlineKind.TEXT) {
-                  this.openSpan(token.source);
+               .onClick((event: ClickEvent) => {
+                 if (token.kind !== InlineKind.TEXT) {
+                   this.openSpan(token.source, event);
                 }
               })
             } else if (token.space) {
@@ -2002,9 +2083,9 @@ struct Reader {
                   type: token.kind === InlineKind.TEXT ? TextDecorationType.None : TextDecorationType.Underline,
                   color: token.kind === InlineKind.LINK ? '#5B5FA4' : this.colors().accent
                 })
-                .onClick(() => {
-                  if (token.kind !== InlineKind.TEXT) {
-                    this.openSpan(token.source);
+                 .onClick((event: ClickEvent) => {
+                   if (token.kind !== InlineKind.TEXT) {
+                     this.openSpan(token.source, event);
                   }
                 })
             }
@@ -2035,22 +2116,38 @@ struct Reader {
         }
         ForEach(this.buildFragmentRenderPieces(pageBlock),
           (piece: RenderSpanPiece, pieceIndex: number) => {
-          if (piece.kind === InlineKind.NOTE) {
+           if (this.inlineImagePath(piece.source).length > 0) {
+             ImageSpan(uriForPath(this.inlineImagePath(piece.source)))
+               .width(this.inlineImageWidth(piece.source, pageBlock.block))
+               .height(this.inlineImageHeight(piece.source, pageBlock.block))
+               .objectFit(ImageFit.Contain)
+               .verticalAlign(this.inlineImageAlignment(piece.source))
+               .onClick((event: ClickEvent) => this.openInlineImage(piece.source, event))
+           } else if (piece.kind === InlineKind.IMAGE) {
+             Span('□').fontColor(this.colors().secondaryText)
+           } else if (piece.kind === InlineKind.NOTE && piece.text === '注') {
+             Span('注')
+               .fontSize(this.blockBaseFontSize(pageBlock.block) * 0.74)
+               .fontColor(Color.White)
+               .fontWeight(FontWeight.Bold)
+               .textBackgroundStyle({ color: '#DF3C53', radius: 20 })
+               .onClick((event: ClickEvent) => this.openSpan(piece.source, event))
+           } else if (piece.kind === InlineKind.NOTE) {
             Span(piece.text.length > 0 ? piece.text : '注')
               .fontColor(this.colors().accent)
               .fontWeight(FontWeight.Medium)
               .decoration({ type: TextDecorationType.Underline, color: this.colors().accent })
               .textBackgroundStyle({ color: piece.highlightColor, radius: 3 })
-              .onClick(() => {
-                this.openSpan(piece.source);
+               .onClick((event: ClickEvent) => {
+                 this.openSpan(piece.source, event);
               })
           } else if (piece.kind === InlineKind.LINK) {
             Span(piece.text)
               .fontColor('#5B5FA4')
               .decoration({ type: TextDecorationType.Underline, color: '#5B5FA4' })
               .textBackgroundStyle({ color: piece.highlightColor, radius: 3 })
-              .onClick(() => {
-                this.openSpan(piece.source);
+               .onClick((event: ClickEvent) => {
+                 this.openSpan(piece.source, event);
               })
           } else {
             Span(piece.text)
@@ -2114,7 +2211,10 @@ struct Reader {
     if (this.isComic()) {
       return Math.max(220, this.viewHeight - 330);
     }
-    return Math.max(160, Math.min(360, this.viewHeight * 0.52));
+    // Inline illustrations should be large enough to read but leave room for
+    // surrounding text. The final dimensions remain capped by both this height
+    // and the current reading-column width in fitBlockImage().
+    return Math.max(160, Math.min(560, this.viewHeight * 0.68));
   }
 
   private imageLayoutForBlock(block: PlainBlock): ImageRenderLayout {
@@ -2209,6 +2309,41 @@ struct Reader {
       }
     }
     return '';
+  }
+
+  private inlineImagePath(span: InlineSpan): string {
+    return span.imageId !== undefined ? this.findImagePath(span.imageId) : '';
+  }
+
+  private inlineImageWidth(span: InlineSpan, block: PlainBlock): number {
+    return Math.max(1, this.blockBaseFontSize(block) * (span.imageWidthEm ?? 1));
+  }
+
+  private inlineImageHeight(span: InlineSpan, block: PlainBlock): number {
+    return Math.max(1, this.blockBaseFontSize(block) * (span.imageHeightEm ?? 1));
+  }
+
+  private inlineImageAlignment(span: InlineSpan): ImageSpanAlignment {
+    if (span.imageAlign === 'baseline') {
+      return ImageSpanAlignment.BASELINE;
+    }
+    if (span.imageAlign === 'text-bottom' || span.imageAlign === 'bottom') {
+      return ImageSpanAlignment.BOTTOM;
+    }
+    if (span.imageAlign === 'super' || span.imageAlign === 'text-top') {
+      return ImageSpanAlignment.TOP;
+    }
+    return ImageSpanAlignment.CENTER;
+  }
+
+  private openInlineImage(span: InlineSpan, event: ClickEvent): void {
+    if (span.kind === InlineKind.NOTE || span.kind === InlineKind.LINK) {
+      this.openSpan(span, event);
+    } else if (span.imageId !== undefined) {
+      this.lastInteractiveTapAt = Date.now();
+      this.openImageSheetForBlock({ kind: BlockKind.IMAGE, level: 0, spans: [], imageId: span.imageId,
+        alt: span.imageAlt ?? '', anchorIds: [] });
+    }
   }
 
   @Builder
@@ -2416,8 +2551,20 @@ struct Reader {
       this.onReadingAreaChange(newValue);
     })
     .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) {
+      if (event.type === TouchType.Down && event.touches.length > 0) {
+        this.touchDownX = event.touches[0].x;
+        this.touchDownY = event.touches[0].y;
         this.noteUserInteraction();
+      } else if ((event.type === TouchType.Move || event.type === TouchType.Up) &&
+        this.touchDownX >= 0 && event.touches.length > 0) {
+        if (Math.abs(event.touches[0].x - this.touchDownX) > TAP_TOUCH_SLOP_VP ||
+          Math.abs(event.touches[0].y - this.touchDownY) > TAP_TOUCH_SLOP_VP) {
+          this.lastTouchMoveAt = Date.now();
+        }
+      }
+      if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        this.touchDownX = -1;
+        this.touchDownY = -1;
       }
     })
     .onClick((event: ClickEvent) => {
@@ -2427,13 +2574,19 @@ struct Reader {
       TapGesture().onAction((event: GestureEvent) => {
         this.handleReadingGestureTap(event);
       }),
-      PanGesture({ fingers: 1, distance: 12 })
+      PanGesture({ fingers: 1, distance: 18 })
         .onActionStart((event: GestureEvent) => {
           this.onReadingSwipeStart(event);
         })
+        .onActionUpdate((event: GestureEvent) => {
+          this.onReadingSwipeUpdate(event);
+        })
         .onActionEnd((event: GestureEvent) => {
           this.handleReadingPan(event);
-          this.swipeStartX = -1;
+          this.resetReadingPan();
+        })
+        .onActionCancel(() => {
+          this.resetReadingPan();
         })))
   }
 
@@ -2910,6 +3063,12 @@ struct Reader {
           visible: true,
           notes: this.notePopupNotes,
           index: this.notePopupIndex,
+          anchorY: this.noteAnchorY,
+          viewportHeight: this.readerHeight,
+          iconReference: this.noteFromIcon,
+          panelColor: this.colors().surface,
+          foreground: this.colors().text,
+          muted: this.colors().secondaryText,
           onClose: () => {
             this.notePopupVisible = false;
           },
@@ -2975,5 +3134,17 @@ struct Reader {
     }
     .width('100%')
     .height('100%')
+    .onAreaChange((_oldArea: Area, area: Area) => {
+      const globalY = area.globalPosition.y;
+      const top = globalY === undefined ? 0 : parseFloat(globalY.toString());
+      const height = parseFloat(area.height.toString());
+      if (isFinite(top) && isFinite(height) && height > 0) {
+        if (height !== this.readerHeight || top !== this.readerWindowTop) {
+          this.notePopupVisible = false;
+        }
+        this.readerWindowTop = top;
+        this.readerHeight = height;
+      }
+    })
   }
 }

@@ -316,6 +316,9 @@ export class ParsedDocumentBuilder {
     if (body.length === 0) {
       return '';
     }
+    if (targetBlock.kind === BlockKind.LIST) {
+      body = `• ${body}`;
+    }
     let noteId = '';
     for (let i = 0; i < this.notes.length; i++) {
       if (this.notes[i].chapterIndex === point.chapterIndex && this.notes[i].blockIndex === point.blockIndex) {

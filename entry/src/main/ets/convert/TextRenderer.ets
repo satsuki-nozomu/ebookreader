@@ -59,6 +59,11 @@ function renderBlockText(document: PlainDocument, block: PlainBlock, options: Co
       if (!rendered.resolved) {
         unresolvedMarkers.push(span.text.length > 0 ? span.text : '[注]');
       }
+    } else if (span.kind === InlineKind.IMAGE) {
+      if (options.imagePlaceholders) {
+        const alt = span.imageAlt !== undefined ? span.imageAlt.trim() : '';
+        text += `【图片：${alt.length > 0 ? alt : '图片'}】`;
+      }
     } else {
       text += span.text;
       if (span.ruby !== undefined) {

@@ -250,6 +250,50 @@ export function buildTextLineSlices(text: string, charsPerLine: number,
   return slices;
 }
 
+export function buildInlineImageLineSlices(block: PlainBlock, text: string, capacity: number,
+  firstCapacity: number): TextLineSlice[] {
+  const widths = new Map<number, number>();
+  let offset = 0;
+  for (let i = 0; i < block.spans.length; i++) {
+    const span = block.spans[i];
+    if (span.imageWidthEm !== undefined && span.text.length === 1) {
+      widths.set(offset, span.imageWidthEm);
+    }
+    offset += span.text.length;
+  }
+  if (widths.size === 0) {
+    return buildTextLineSlices(text, capacity, firstCapacity);
+  }
+  const lines: TextLineSlice[] = [];
+  let start = 0;
+  let used = 0;
+  let limit = firstCapacity;
+  let pos = 0;
+  while (pos < text.length) {
+    const length = isHighSurrogate(text.charCodeAt(pos)) && isLowSurrogate(text.charCodeAt(pos + 1)) ? 2 : 1;
+    const width = widths.get(pos) ?? 1;
+    if (text.charAt(pos) === '\n') {
+      lines.push({ start: start, end: pos + 1 });
+      start = pos + 1;
+      used = 0;
+      limit = capacity;
+    } else {
+      if (pos > start && used + width > limit) {
+        lines.push({ start: start, end: pos });
+        start = pos;
+        used = 0;
+        limit = capacity;
+      }
+      used += width;
+    }
+    pos += length;
+  }
+  if (start < text.length) {
+    lines.push({ start: start, end: text.length });
+  }
+  return lines;
+}
+
 function estimateImageBlockHeight(blockIndex: number, imageHeights: number[] | undefined,
   columnHeight: number): number {
   if (imageHeights !== undefined && blockIndex >= 0 && blockIndex < imageHeights.length) {
@@ -320,7 +364,12 @@ export function sliceFragmentBlock(block: PlainBlock, charStart: number, charEnd
       noteCandidate: span.noteCandidate,
       targetChapter: span.targetChapter,
       targetBlock: span.targetBlock,
-      ruby: span.ruby
+      ruby: span.ruby,
+      imageId: span.imageId,
+      imageAlt: span.imageAlt,
+      imageWidthEm: span.imageWidthEm,
+      imageHeightEm: span.imageHeightEm,
+      imageAlign: span.imageAlign
     });
   }
   return {
@@ -388,7 +437,7 @@ export function paginateChapterFragments(chapter: PlainChapter, index: ReadingCh
     // real Text layout.
     const firstLineCapacity = ((block.kind === BlockKind.PARAGRAPH && settings.firstLineIndent) ||
       block.kind === BlockKind.LIST) ? Math.max(1, metrics.charsPerLine - 2) : metrics.charsPerLine;
-    const lines = buildTextLineSlices(blockText, metrics.charsPerLine, firstLineCapacity);
+    const lines = buildInlineImageLineSlices(block, blockText, metrics.charsPerLine, firstLineCapacity);
     let lineOffset = 0;
     while (lineOffset < lines.length) {
       const available = columnHeight - used;

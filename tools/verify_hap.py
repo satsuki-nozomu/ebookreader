@@ -105,7 +105,7 @@ def main() -> None:
             "requestPermissions": module.get("requestPermissions", []),
         }
         checks["bundle_name"] = app.get("bundleName") == "com.example.ebookreader"
-        checks["version_is_1_4_0"] = app.get("versionName") == "1.4.0" and app.get("versionCode") == 1000400
+        checks["version_is_1_4_1"] = app.get("versionName") == "1.4.1" and app.get("versionCode") == 1000403
         checks["module_name"] = module.get("name") == "entry"
         checks["app_label_ref"] = app.get("label") == "$string:app_name"
         checks["app_icon_ref"] = app.get("icon") == "$media:app_icon"

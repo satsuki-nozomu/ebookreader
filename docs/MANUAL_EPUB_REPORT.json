@@ -1,7 +1,7 @@
 {
   "output": "D:\\work\\ebookreader\\entry\\src\\main\\resources\\rawfile\\manual_shizhi_zhibei.epub",
-  "size": 309413,
-  "sha256": "5bfa98e96a9d31e8a0d65595c6e25e905442a1882a219e3672febf574219b1ea",
+  "size": 310754,
+  "sha256": "da5badb47bd4593f79f75a5e29b684ecccedff69f2eb108dbabd6a4c880b2d55",
   "entry_count": 18,
   "chapters": [
     {
@@ -41,8 +41,8 @@
       "title": "更新日志"
     }
   ],
-  "cover_jpeg_size": 81829,
+  "cover_jpeg_size": 81708,
   "icon_demo_png_size": 217924,
-  "manual_version": "1.4.0",
+  "manual_version": "1.4.1",
   "generated_by": "tools/make_manual_epub.py"
 }

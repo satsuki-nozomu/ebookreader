@@ -326,7 +326,7 @@ export function pageAnimationLabel(mode: string): string {
     return '淡入';
   }
   if (mode === 'slide') {
-    return '滑动';
+    return '平移';
   }
   return '无动画';
 }

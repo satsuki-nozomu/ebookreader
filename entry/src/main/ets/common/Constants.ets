@@ -31,6 +31,6 @@ export const SUPPORTED_NOW_EXTENSIONS: string[] = [
 
 export const FONT_FAMILIES: string[] = ['默认', '衬线', '等宽'];
 export const TEXT_ALIGNS: string[] = ['左对齐', '居中', '右对齐'];
-export const PAGE_ANIMATIONS: string[] = ['无动画', '淡入', '滑动'];
+export const PAGE_ANIMATIONS: string[] = ['无动画', '淡入', '平移'];
 export const THEME_KEYS: string[] = ['paper', 'light', 'eye', 'dark', 'custom'];
 export const THEME_LABELS: string[] = ['羊皮纸', '纯白', '护眼绿', '夜间', '自定义'];
